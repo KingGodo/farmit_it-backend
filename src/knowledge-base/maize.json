@@ -1,0 +1,48 @@
+{
+  "crop": "maize",
+  "common_names": ["Maize", "Chibage", "Umbila"],
+  "problems": [
+    {
+      "id": "fall_armyworm",
+      "type": "pest",
+      "name": "Fall Armyworm",
+      "scientific_name": "Spodoptera frugiperda",
+      "affected_stages": ["seedling", "vegetative"],
+      "symptoms": [
+        "Holes in leaves",
+        "Frass in whorl",
+        "Window-pane damage"
+      ],
+      "severity_levels": {
+        "low": {
+          "action": "monitor",
+          "non_chemical": [
+            "Hand-pick larvae",
+            "Apply ash or sand in whorl"
+          ],
+          "chemical": []
+        },
+        "medium": {
+          "action": "treat",
+          "chemical": [
+            {
+              "active_ingredient": "Emamectin benzoate",
+              "brands_zimbabwe": ["Proclaim", "Emamectin 5% SG"],
+              "application": "Spray into whorl early morning"
+            }
+          ]
+        },
+        "high": {
+          "action": "urgent",
+          "chemical": [
+            {
+              "active_ingredient": "Spinetoram",
+              "brands_zimbabwe": ["Delegate", "Radiant"],
+              "application": "Rotate chemical groups"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
