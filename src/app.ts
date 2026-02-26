@@ -1,25 +1,34 @@
-import dotenv from "dotenv";
-dotenv.config(); // ✅ MUST be first
-
 import express from "express";
-import whatsappRoutes from "./routes/whatsappRoutes";
-import farmRoutes from "./routes/farmRoutes";
+import cors from "cors";
+
+import { pool } from "./config/db";
+import whatsappRoutes from "./modules/whatsapp/whatsapp.routes";
+import authRoutes from "./modules/auth/auth.routes";
+
+import { errorMiddleware } from "./middleware/error.middleware";
+import { AppError } from "./utils/AppError";
 
 const app = express();
 
-// 🔧 Middleware
+app.use(cors());
 app.use(express.json());
 
-// 🩺 Health check
-app.get("/", (_req, res) => {
-  res.status(200).json({
-    status: "ok",
-    service: "FARMIT API"
+app.get("/health", async (_req, res) => {
+  await pool.query("SELECT 1");
+
+  res.json({
+    status: "OK",
+    service: "FarmIT API",
   });
 });
 
-// 🌱 WhatsApp webhook routes
-app.use("/", whatsappRoutes);
-app.use("/", farmRoutes);
+app.get("/test-error", () => {
+  throw new AppError("Farmit test error", 400);
+});
+
+app.use("/api/whatsapp", whatsappRoutes);
+app.use("/api/auth", authRoutes);
+
+app.use(errorMiddleware);
 
 export default app;

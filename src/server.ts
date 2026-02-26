@@ -1,10 +1,26 @@
-import dotenv from "dotenv";
 import app from "./app";
+import { ENV } from "./config/env";
+import { pool } from "./config/db";
 
-dotenv.config();
+/* ===============================
+   START SERVER
+================================ */
+const startServer = async () => {
+  try {
+    // Test DB connection
+    await pool.query("SELECT 1");
+    console.log("✅ Database connected");
 
-const PORT = process.env.PORT || 3000;
+    app.listen(ENV.PORT, () => {
+      console.log(
+        `🚀 FarmIT Server running on http://localhost:${ENV.PORT}`
+      );
+    });
 
-app.listen(PORT, () => {
-  console.log(`🚀 FARMIT API running on port ${PORT}`);
-});
+  } catch (error) {
+    console.error("❌ Failed to start server:", error);
+    process.exit(1);
+  }
+};
+
+startServer();
