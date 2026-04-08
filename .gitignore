@@ -1,3 +1,63 @@
-node_modules
-dist
+# Environment variables (CRITICAL - never commit secrets)
 .env
+.env.local
+.env.*.local
+
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json   # optional, keep if you want deterministic installs
+
+# Build outputs
+dist/
+build/
+out/
+
+# Logs
+logs/
+*.log
+
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory (for tests)
+coverage/
+.nyc_output/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/
+
+# Uploads (if you store user uploads locally)
+uploads/
+public/uploads/
+
+# Database files (unless you intentionally track them)
+*.sqlite
+*.db
+
+# Docker (optional)
+*.dockerignore
+
+# Misc
+*.pem
+*.key
+*.cert
