@@ -1,7 +1,7 @@
 import { pool } from "../../config/db";
 
 /* =========================
-   FARMER TYPE ✅
+   FARMER TYPE
 ========================= */
 export interface Farmer {
   id: string;
@@ -12,6 +12,7 @@ export interface Farmer {
   location?: string;
   main_crop?: string;
   language?: string;
+  state?: string;
 }
 
 /* =========================
@@ -20,38 +21,33 @@ export interface Farmer {
 export const findFarmerByPhone = async (
   phone: string
 ): Promise<Farmer | null> => {
-
   const result = await pool.query(
     `SELECT * FROM farmers WHERE phone_number = $1`,
     [phone]
   );
-
   return result.rows[0] || null;
 };
-
 
 /* =========================
    CREATE FARMER
 ========================= */
 export const createFarmer = async (
-  phone: string
+  phone: string,
+  state: string
 ): Promise<Farmer> => {
-
   const result = await pool.query(
     `
-      INSERT INTO farmers (phone_number)
-      VALUES ($1)
+      INSERT INTO farmers (phone_number, state)
+      VALUES ($1, $2)
       RETURNING *
     `,
-    [phone]
+    [phone, state]
   );
-
   return result.rows[0];
 };
 
-
 /* =========================
-   ALLOWED UPDATE FIELDS ✅
+   ALLOWED UPDATE FIELDS
 ========================= */
 const allowedFields = [
   "full_name",
@@ -60,24 +56,22 @@ const allowedFields = [
   "location",
   "main_crop",
   "language",
+  "state",
 ] as const;
 
 type FarmerField = typeof allowedFields[number];
 
-
 /* =========================
-   SAFE FARMER UPDATE ✅
+   SAFE FARMER UPDATE
 ========================= */
 export const updateFarmer = async (
   farmerId: string,
   field: FarmerField,
   value: string
 ): Promise<void> => {
-
   if (!allowedFields.includes(field)) {
     throw new Error(`Invalid farmer field: ${field}`);
   }
-
   await pool.query(
     `
       UPDATE farmers
@@ -89,18 +83,15 @@ export const updateFarmer = async (
   );
 };
 
-
 /* =========================
    GET FARMER BY ID
 ========================= */
 export const getFarmerById = async (
   farmerId: string
 ): Promise<Farmer | null> => {
-
   const result = await pool.query(
     `SELECT * FROM farmers WHERE id = $1`,
     [farmerId]
   );
-
   return result.rows[0] || null;
 };

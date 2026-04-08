@@ -6,234 +6,199 @@ import {
 
 import { analyzeImage } from "../analysis/analysis.service";
 import { askFarmAI } from "../ai/openai.service";
+import { isGreeting, isHelpCommand } from "../../utils/messageClassifier";
+import { BOT_STATES } from "./bot.states";
 
 import axios from "axios";
 import { ENV } from "../../config/env";
 
-/* =====================================
-   TYPES
-===================================== */
 interface IncomingMessage {
   from?: string;
-  text?: {
-    body?: string;
-  };
-  image?: {
-    id?: string;
-  };
+  text?: { body?: string };
+  image?: { id?: string };
 }
 
-/* =====================================
-   MESSAGE HELPERS
-===================================== */
-const isGreeting = (text: string) => {
-  return [
-    "hi",
-    "hello",
-    "hey",
-    "hie",
-    "morning",
-    "afternoon",
-  ].includes(text.toLowerCase());
+// ─────────────────────────────────────────────
+// MESSAGES
+// ─────────────────────────────────────────────
+const MESSAGES = {
+  welcome:
+    "👋 Welcome to *FarmIT* 🌱\n\nYour intelligent farming assistant for Zimbabwe.\n\nPlease select your language:\n\n1️⃣ English\n2️⃣ Shona",
+
+  shonaComingSoon:
+    "🇿🇼 *Shona is coming soon!*\n\nWe are working on it. We will continue in *English* for now.",
+
+  languageInvalid:
+    "Please reply with *1* for English or *2* for Shona.",
+
+  askFullName:
+    "👤 Please enter your *full name* to get started:",
+
+  askDistrict:
+    "📍 Which *district* are you farming from?",
+
+  askCrop:
+    "🌽 What is your main *crop*?",
+
+  registrationComplete: (name: string) =>
+    `✅ *Registration complete!* Welcome, *${name}*! 🌱\n\nYou can now:\n📷 Send a crop image for disease detection\n❓ Ask any farming question\n🆘 Type *HELP* for options`,
+
+  greeting: (name: string) =>
+    `👋 Hello *${name}*!\n\n📷 Send a crop image for disease detection\n❓ Ask a farming question\n🆘 Type *HELP* for options`,
+
+  helpMenu:
+    "🌱 *FarmIT Help Menu*\n\n1️⃣ Send a crop image — disease detection\n2️⃣ Ask a farming question — get AI advice\n🆘 Type *HELP* — show this menu",
 };
 
-const isHelpCommand = (text: string) =>
-  text.toLowerCase() === "help";
+// ─────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────
+const normalizePhone = (phone: string | undefined) => {
+  if (!phone) return undefined;
+  return phone
+    .trim()
+    .toLowerCase()
+    .replace(/^whatsapp:/, "")
+    .replace(/@c\.us$/, "");
+};
 
-/* =====================================
-   MAIN BOT HANDLER
-===================================== */
-export const handleIncomingMessage =
-async (message: IncomingMessage) => {
-
-  const phone = message.from;
-
+// ─────────────────────────────────────────────
+// MAIN HANDLER
+// ─────────────────────────────────────────────
+export const handleIncomingMessage = async (message: IncomingMessage) => {
+  const phone = normalizePhone(message.from);
   if (!phone) {
-    console.log("❌ Invalid message");
+    console.log("❌ Invalid message (missing phone)");
     return;
   }
 
-  console.log("🌱 Incoming Farmer:", phone);
+  console.log("📲 Incoming from:", phone);
 
-  /* =============================
-     FIND / CREATE FARMER
-  ============================= */
-  let farmer =
-    await findFarmerByPhone(phone);
+  let farmer = await findFarmerByPhone(phone);
+  const rawText = message.text?.body?.trim() ?? "";
 
+  // ── Brand new user ──────────────────────────
   if (!farmer) {
-    farmer = await createFarmer(phone);
-
-    return sendMessage(
-      phone,
-      "👋 Welcome to *FarmIT* 🌱\n\nWhat is your *full name*?"
-    );
+    farmer = await createFarmer(phone, BOT_STATES.LANGUAGE_SELECTION);
+    return sendMessage(phone, MESSAGES.welcome);
   }
 
-  /* =====================================
-     IMAGE MESSAGE ⭐⭐⭐
-  ===================================== */
-  if (message.image?.id) {
+  const state = farmer.state ?? BOT_STATES.LANGUAGE_SELECTION;
 
-    await sendMessage(
-      phone,
-      "📷 Image received. Processing..."
-    );
+  // ── STATE: LANGUAGE_SELECTION ───────────────
+  if (state === BOT_STATES.LANGUAGE_SELECTION) {
+    const normalized = rawText.toLowerCase();
 
-    try {
-
-      const result =
-        await analyzeImage(
-          farmer.id,
-          message.image.id
-        );
-
-      const analysis =
-        result.analysis;
-
-      const reply = `
-🌱 *Disease Detected:* ${analysis.disease}
-📊 Confidence: ${analysis.confidence}%
-
-✅ Recommendation:
-${analysis.recommendation}
-`;
-
-      await sendMessage(phone, reply);
-
-    } catch (error) {
-
-      console.error(
-        "Image Analysis Error:",
-        error
-      );
-
-      await sendMessage(
-        phone,
-        "❌ Failed to analyze image."
-      );
+    if (normalized === "1" || normalized === "english") {
+      await updateFarmer(farmer.id, "language", "en");
+      await updateFarmer(farmer.id, "state", BOT_STATES.REGISTER_NAME);
+      return sendMessage(phone, MESSAGES.askFullName);
     }
 
-    return;
+    if (normalized === "2" || normalized === "shona") {
+      await updateFarmer(farmer.id, "language", "en");
+      await updateFarmer(farmer.id, "state", BOT_STATES.REGISTER_NAME);
+      await sendMessage(phone, MESSAGES.shonaComingSoon);
+      return sendMessage(phone, MESSAGES.askFullName);
+    }
+
+    // Any other input (greetings, random text) — re-show welcome
+    return sendMessage(phone, MESSAGES.welcome);
   }
 
-  /* =====================================
-     TEXT MESSAGE
-  ===================================== */
-  const text =
-    message.text?.body?.trim();
+  // ── STATE: REGISTER_NAME ────────────────────
+  if (state === BOT_STATES.REGISTER_NAME) {
+    if (!rawText) return;
 
-  if (!text) return;
+    await updateFarmer(farmer.id, "full_name", rawText);
+    await updateFarmer(farmer.id, "state", BOT_STATES.REGISTER_DISTRICT);
 
-  console.log("💬 Message:", text);
-
-  /* =============================
-     REGISTRATION FLOW
-  ============================= */
-
-  if (!farmer.full_name) {
-
-    await updateFarmer(
-      farmer.id,
-      "full_name",
-      text
-    );
-
-    return sendMessage(
-      phone,
-      "📍 Which *district* are you farming from?"
-    );
+    return sendMessage(phone, MESSAGES.askDistrict);
   }
 
-  if (!farmer.district) {
+  // ── STATE: REGISTER_DISTRICT ─────────────────
+  if (state === BOT_STATES.REGISTER_DISTRICT) {
+    if (!rawText) return;
 
-    await updateFarmer(
-      farmer.id,
-      "district",
-      text
-    );
+    await updateFarmer(farmer.id, "district", rawText);
+    await updateFarmer(farmer.id, "state", BOT_STATES.REGISTER_CROP);
 
-    return sendMessage(
-      phone,
-      "🌽 What crop are you growing?"
-    );
+    return sendMessage(phone, MESSAGES.askCrop);
   }
 
-  if (!farmer.main_crop) {
+  // ── STATE: REGISTER_CROP ─────────────────────
+  if (state === BOT_STATES.REGISTER_CROP) {
+    if (!rawText) return;
 
-    await updateFarmer(
-      farmer.id,
-      "main_crop",
-      text
-    );
+    await updateFarmer(farmer.id, "main_crop", rawText);
+    await updateFarmer(farmer.id, "state", BOT_STATES.READY);
 
-    return sendMessage(
-      phone,
-      "✅ Registration complete!\n\n📷 Send crop image or ask farming questions anytime."
-    );
+    const name = farmer.full_name ?? rawText;
+    return sendMessage(phone, MESSAGES.registrationComplete(name));
   }
 
-  /* =============================
-     SMART RESPONSES
-  ============================= */
+  // ── STATE: READY — fully registered ──────────
+  if (state === BOT_STATES.READY) {
 
-  if (isGreeting(text)) {
-    return sendMessage(
-      phone,
-`👋 Hello farmer!
+    // Image analysis
+    if (message.image?.id) {
+      await sendMessage(phone, "📷 Image received. Analyzing your crop...");
+      try {
+        const result = await analyzeImage(farmer.id, message.image.id);
+        const fm = result.farmerMessage;
+        let reply: string;
 
-📷 Send crop image
-❓ Ask farming question
-🌱 Type *HELP* for options`
-    );
-  }
+        if (fm.status === "healthy") {
+          const level = fm.confidence ? `\nConfidence: ${fm.confidence}` : "";
+          reply =
+            `✅ *Your crops look healthy!*${level}\n\n` +
+            `💡 Tips:\n${fm.recommendation}\n\n${fm.advisory}`;
+        } else {
+          const level = fm.confidence ? `\nConfidence: ${fm.confidence}` : "";
+          const organic = fm.organicTreatment
+            ? `\n\n🌿 Organic option:\n${fm.organicTreatment}`
+            : "";
+          reply =
+            `⚠️ *Disease Detected:* ${fm.disease}${level}\n\n` +
+            `💊 Recommendation:\n${fm.recommendation}${organic}\n\n${fm.advisory}`;
+        }
+        return sendMessage(phone, reply);
+      } catch (error) {
+        console.error("Image Analysis Error:", error);
+        return sendMessage(phone, "❌ Failed to analyze image. Please try again.");
+      }
+    }
 
-  if (isHelpCommand(text)) {
-    return sendMessage(
-      phone,
-`🌱 *FarmIT Help Menu*
+    const text = rawText;
+    if (!text) return;
 
-1️⃣ Send crop image
-2️⃣ Disease detection
-3️⃣ Farming advice`
-    );
-  }
+    console.log("💬 Message:", text);
 
-  /* =============================
-     AI FARM ADVISOR
-  ============================= */
+    if (isGreeting(text)) {
+      return sendMessage(phone, MESSAGES.greeting(farmer.full_name ?? "Farmer"));
+    }
 
-  try {
+    if (isHelpCommand(text)) {
+      return sendMessage(phone, MESSAGES.helpMenu);
+    }
 
-    const aiReply =
-      await askFarmAI(text);
-
-    await sendMessage(
-      phone,
-      aiReply ||
-      "🌱 Please try again."
-    );
-
-  } catch {
-
-    await sendMessage(
-      phone,
-`🌱 Farming Tip:
-Inspect crops regularly and maintain proper watering.`
-    );
+    try {
+      const aiReply = await askFarmAI(text);
+      return sendMessage(phone, aiReply || "Please try again.");
+    } catch {
+      return sendMessage(
+        phone,
+        "🌱 Farming Tip:\nInspect crops regularly and maintain proper watering."
+      );
+    }
   }
 };
 
-/* =====================================
-   SEND WHATSAPP MESSAGE
-===================================== */
-const sendMessage = async (
-  phone: string,
-  message: string
-) => {
-
+// ─────────────────────────────────────────────
+// SEND MESSAGE
+// ─────────────────────────────────────────────
+const sendMessage = async (phone: string, message: string) => {
   try {
-
     await axios.post(
       `https://graph.facebook.com/v19.0/${ENV.WHATSAPP.PHONE_NUMBER_ID}/messages`,
       {
@@ -244,22 +209,13 @@ const sendMessage = async (
       },
       {
         headers: {
-          Authorization:
-            `Bearer ${ENV.WHATSAPP.TOKEN}`,
-          "Content-Type":
-            "application/json",
+          Authorization: `Bearer ${ENV.WHATSAPP.TOKEN}`,
+          "Content-Type": "application/json",
         },
       }
     );
-
-    console.log("✅ Message sent");
-
+    console.log("✅ Message sent to", phone);
   } catch (error: any) {
-
-    console.error(
-      "❌ WhatsApp Error:",
-      error.response?.data ||
-      error.message
-    );
+    console.error("❌ WhatsApp Error:", error.response?.data || error.message);
   }
 };

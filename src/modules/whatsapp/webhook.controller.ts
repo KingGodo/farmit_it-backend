@@ -27,11 +27,7 @@ export const verifyWebhook = asyncHandler(
   }
 );
 
-/*
-==================================
-INCOMING EVENTS
-==================================
-*/
+
 export const receiveWebhook = asyncHandler(
   async (req: Request, res: Response) => {
 

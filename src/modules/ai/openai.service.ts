@@ -8,58 +8,51 @@ const openai = new OpenAI({
 export const askFarmAI = async (
   question: string
 ): Promise<string> => {
-
   try {
+    console.log("Asking FarmAI:", question);
 
-    console.log("🤖 Asking FarmAI:", question);
+    const response = await openai.responses.create({
+      model: "gpt-5.2", 
+      temperature: 0.5,
+      max_output_tokens: 300,
 
-    const completion =
-      await openai.chat.completions.create({
-        model: "gpt-4o-mini",
-
-        messages: [
-          {
-            role: "system",
-            content: `
-You are FarmIT AI — an agricultural expert assisting Zimbabwean
-small-scale farmers.
+      input: [
+        {
+          role: "system",
+          content: `
+You are FarmIT AI — an agricultural expert assisting Zimbabwean small-scale farmers.
 
 Rules:
 - Give short practical farming advice
 - Use simple English
 - Focus on crops, soil, pests, irrigation
 - Provide actionable field solutions
-            `,
-          },
-          {
-            role: "user",
-            content: question,
-          },
-        ],
+          `,
+        },
+        {
+          role: "user",
+          content: question,
+        },
+      ],
+    });
 
-        temperature: 0.5,
-        max_tokens: 300,
-      });
-
-    const reply =
-      completion.choices?.[0]?.message?.content;
+    const reply = response.output_text;
 
     if (!reply) {
-      return "🌱 I couldn't generate advice right now. Please try again.";
+      return "I couldn't generate advice right now. Please try again.";
     }
 
     return reply;
 
   } catch (error: any) {
+    console.error("❌ OpenAI ERROR:", error?.message);
 
-    console.error(
-      "❌ OpenAI ERROR:",
-      error?.response?.data || error.message
-    );
+    if (error?.status === 429) {
+      return "FarmAI is temporarily unavailable due to API limits. Please try again later.";
+    }
 
-    /* ✅ ALWAYS RETURN RESPONSE */
     return `
-🌱 Farming Tip:
+Farming Tip:
 
 Practice crop rotation and maintain soil cover to prevent nutrient loss.
 

@@ -4,18 +4,20 @@ import FormData from "form-data";
 import path from "path";
 import { ENV } from "../../config/env";
 import { saveImage } from "../images/image.repository";
+import { mapDisease } from "./disease.mapper";
+import { saveImageAnalysis } from "./analysis.repository";
 
-/* =====================================
-   ANALYZE IMAGE
-===================================== */
+const getConfidenceLevel = (pct: number) => {
+  if (pct >= 75) return "High";
+  if (pct >= 40) return "Moderate";
+  return "Low";
+};
+
 export const analyzeImage = async (
   farmerId: string,
   mediaId: string
 ) => {
 
-  /* =============================
-     STEP 1 — GET WHATSAPP MEDIA URL
-  ============================= */
   const media = await axios.get(
     `https://graph.facebook.com/v19.0/${mediaId}`,
     {
@@ -27,13 +29,15 @@ export const analyzeImage = async (
 
   const mediaUrl = media.data.url;
 
-  /* =============================
-     STEP 2 — CREATE UPLOAD FOLDER
-  ============================= */
-  const uploadsDir = path.join("uploads");
+  const uploadsDir = path.join(
+    "uploads",
+    "farm_images"
+  );
 
   if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir);
+    fs.mkdirSync(uploadsDir, {
+      recursive: true,
+    });
   }
 
   const fileName =
@@ -42,9 +46,10 @@ export const analyzeImage = async (
   const filePath =
     path.join(uploadsDir, fileName);
 
-  /* =============================
-     STEP 3 — DOWNLOAD IMAGE
-  ============================= */
+  /* PUBLIC URL STORED IN DB */
+  const publicImageUrl =
+    `uploads/farm_images/${fileName}`;
+
   const response = await axios.get(
     mediaUrl,
     {
@@ -65,23 +70,14 @@ export const analyzeImage = async (
     writer.on("error", reject);
   });
 
-  /* =============================
-     STEP 4 — SAVE IMAGE IN DB
-  ============================= */
-  const savedImage =
-    await saveImage(
-      farmerId,
-      mediaUrl,
-      filePath,
-      response.headers["content-type"],
-      Number(
-        response.headers["content-length"]
-      )
-    );
+  const savedImage = await saveImage(
+    farmerId,
+    publicImageUrl, 
+    filePath,
+    response.headers["content-type"],
+    Number(response.headers["content-length"])
+  );
 
-  /* =============================
-     STEP 5 — SEND TO FASTAPI
-  ============================= */
   const form = new FormData();
 
   form.append(
@@ -89,16 +85,82 @@ export const analyzeImage = async (
     fs.createReadStream(filePath)
   );
 
-  const result = await axios.post(
+  const aiResult = await axios.post(
     ENV.FASTAPI_URL,
     form,
-    {
-      headers: form.getHeaders(),
-    }
+    { headers: form.getHeaders() }
   );
+
+  const prediction =
+    aiResult.data.prediction;
+
+  const confidence =
+    Number(aiResult.data.confidence) * 100;
+
+  const confidenceLevel =
+    getConfidenceLevel(confidence);
+
+ 
+  const diseaseInfo =
+    mapDisease(prediction);
+
+  const isHealthy =
+    diseaseInfo.disease === "Healthy";
+
+  const dbDisease =
+    isHealthy ? null : diseaseInfo.disease;
+
+  const analysis =
+    await saveImageAnalysis(
+      savedImage.id,
+      {
+        disease: dbDisease,
+        confidence,
+        recommendation:
+          diseaseInfo.recommendation,
+        treatment:
+          diseaseInfo.treatment,
+        severity:
+          diseaseInfo.severity,
+      }
+    );
+
+
+
+  const advisory =
+    "AI results may not always be correct. Consult an agricultural expert if symptoms worsen.";
+
+  let farmerMessage;
+
+  if (isHealthy) {
+    farmerMessage = {
+      status: "healthy",
+      message:
+        "Your maize crop looks healthy. Continue monitoring and maintain good farming practices.",
+      recommendation:
+        diseaseInfo.recommendation,
+      confidence: confidenceLevel,
+      advisory,
+    };
+  } else {
+    farmerMessage = {
+      status: "disease_detected",
+      disease: diseaseInfo.disease,
+      severity: diseaseInfo.severity,
+      confidence: confidenceLevel,
+      recommendation:
+        diseaseInfo.recommendation,
+      treatment:
+        diseaseInfo.treatment,
+      organicTreatment:
+        diseaseInfo.organic_treatment,
+      advisory,
+    };
+  }
 
   return {
     image: savedImage,
-    analysis: result.data,
+    analysis,
+    farmerMessage,
   };
 };
